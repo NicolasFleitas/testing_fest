@@ -95,6 +95,10 @@ def run_client():
             mensaje = input("")
             if mensaje.lower() == 'salir':
                 break
+
+            # REFACTOR: Si está vacio, solo pedimos input de nuevo
+            if not mensaje.strip():
+                continue
             
             enviado = cliente.enviar_mensaje(mensaje)
             if not enviado:
