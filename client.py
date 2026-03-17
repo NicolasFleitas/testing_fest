@@ -59,6 +59,12 @@ class ChatClient():
         if not self.conectado or not self.client_socket:
             return False
         
+        # ----------------------------------------------
+        # CODIGO MINIMO PARA PASAR EL TEST
+        if not mensaje.strip():
+            return False
+        # ----------------------------------------------
+        
         try: 
             self.client_socket.sendall(mensaje.encode('utf-8'))
             return True
