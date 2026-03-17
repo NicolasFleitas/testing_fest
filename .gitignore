@@ -1,0 +1,15 @@
+# Entornos virtuales
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod] 
+*$py.class
+
+# Logs
+*.log
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
