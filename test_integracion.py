@@ -58,3 +58,33 @@ def test_multiples_conexiones_y_broadcast(servidor_integracion):
     
     # Esperamos a que el servidor procese las desconexiones antes de apagarlo
     time.sleep(ESPERA_LIMPIEZA_CLIENTES) 
+
+# --- PRUEBA DE INTEGRACION: Tolerancia a Fallos y Caidas abruptas ---
+def test_desconexion_inesperada_y_estabilidad(servidor_integracion):
+    # Arrange
+    clienteA = ChatClient(host=TEST_HOST, port=TEST_PORT)
+    clienteB = ChatClient(host=TEST_HOST, port=TEST_PORT)
+
+    clienteA.conectar()
+    clienteB.conectar()
+    
+    # Limpiamos los buffers de bienvenida para que no interfieran
+    clienteA.client_socket.recv(1024)
+    clienteB.client_socket.recv(1024)
+
+    # Act. - Simulamos una caida brusca (cerramos el socket sin avisar)
+    clienteA.client_socket.close()
+    time.sleep(ESPERA_LIMPIEZA_CLIENTES) # Damos tiempo al servidor para que el select() detecte el error
+
+    # El cliente B sigue vivo y envia un mensaje despues del incidente
+    clienteB.enviar_mensaje("Hay alguien ahi?")
+    time.sleep(ESPERA_BROADCAST)
+
+    # Assert. El servidor no debe haber colapsado
+    assert servidor_integracion.running is True, "El servidor se bloqueo tras la desconexion"
+
+    # El servidor debe haber eliminado el cliente A de su lista (solo queda el B)
+    assert len(servidor_integracion.client_sockets) == 1, "El servidor no limpio la conexion caida"
+
+    # Limpieza
+    clienteB.desconectar()
