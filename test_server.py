@@ -46,3 +46,19 @@ def test_broadcast_exitoso(servidor):
     mock_socket_remitente.sendall.assert_not_called() 
     mock_socket_receptor_1.sendall.assert_called_once_with(mensaje)
     mock_socket_receptor_2.sendall.assert_called_once_with(mensaje)
+
+def test_broadcast_manejo_error_cliente_caido(servidor):
+    # Arrange
+    remitente = MagicMock()
+    receptor_caido = MagicMock()
+    servidor.client_sockets = [remitente, receptor_caido]
+
+    # Simulamos que al intentar enviarle un mensaje al receptor caido, lanza una excepcion
+    receptor_caido.sendall.side_effect = Exception("Conexion rota")
+
+    # Act
+    servidor.broadcast(remitente, b"Mensaje de prueba")
+
+    # Assert
+    assert receptor_caido not in servidor.client_sockets, "El servidor debe eliminar al cliente"
+    receptor_caido.close.assert_called_once()
