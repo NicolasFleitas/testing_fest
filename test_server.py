@@ -3,6 +3,7 @@ import selectors
 from unittest.mock import MagicMock
 from server import ChatServer
 
+# 1. Preparación (Fixtures)
 @pytest.fixture
 def servidor():
     """ Fixture para crear un servidor con un socket mock """
@@ -10,6 +11,7 @@ def servidor():
     servidor.sel = MagicMock()
     return servidor
 
+# 2. Gestión de Conexiones
 def test_aceptar_nuevo_cliente(servidor):
     # 1. Preparacion (Arrange)
     socket_puerta_servidor = MagicMock()
@@ -27,6 +29,7 @@ def test_aceptar_nuevo_cliente(servidor):
     nuevo_socket_cliente.setblocking.assert_called_once_with(False)    
     servidor.sel.register.assert_called_once_with(nuevo_socket_cliente, selectors.EVENT_READ, data=direccion_nuevo_cliente)
 
+# 3. Comunicación (Broadcast)
 def test_broadcast_exitoso(servidor):
     # 1. Preparacion: (Arrange)
     mock_socket_remitente = MagicMock()
