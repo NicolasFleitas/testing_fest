@@ -26,3 +26,23 @@ def test_aceptar_nuevo_cliente(servidor):
     nuevo_socket_cliente.send.assert_called_once_with("Bienvenido al chat !".encode('utf-8'))
     nuevo_socket_cliente.setblocking.assert_called_once_with(False)    
     servidor.sel.register.assert_called_once_with(nuevo_socket_cliente, selectors.EVENT_READ, data=direccion_nuevo_cliente)
+
+def test_broadcast_exitoso(servidor):
+    # 1. Preparacion: (Arrange)
+    mock_socket_remitente = MagicMock()
+    mock_socket_receptor_1 = MagicMock()
+    mock_socket_receptor_2 = MagicMock()
+
+    servidor.client_sockets = [mock_socket_remitente, mock_socket_receptor_1, mock_socket_receptor_2]
+
+    mensaje = b"Hola a todos"
+
+    # 2. Ejecucion (Act)
+    servidor.broadcast(mock_socket_remitente, mensaje)
+
+    # 3. Verificacion (Assert): 
+    # Validamos que el servidor ejecutó el método "sendall()" (enviar datos) 
+    # en los sockets de los receptores, pero NO en el socket del remitente.
+    mock_socket_remitente.sendall.assert_not_called() 
+    mock_socket_receptor_1.sendall.assert_called_once_with(mensaje)
+    mock_socket_receptor_2.sendall.assert_called_once_with(mensaje)
