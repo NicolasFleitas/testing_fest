@@ -28,7 +28,7 @@ class ChatClient():
                 else:
                     print(f"[!] Se agoto el numero de intentos ({max_intentos}).")
                     return False
-    
+
     def recibir_mensajes(self):
         """ Bucle para recibir mensajes del servidor hasta que se desconecte o haya un error """
         while self.conectado:
@@ -39,7 +39,7 @@ class ChatClient():
                         print("\n[!] El servidor ha cerrado la conexion.")
                     self.conectado = False
                     break
-                
+
                 mensaje = data.decode('utf-8').rstrip()
                 print(f"\r{' ' * 60}")
                 print(f"\r{mensaje}")
@@ -49,49 +49,51 @@ class ChatClient():
                     print("\n[!] Conexion interrumpida por el servidor.")
                 self.conectado = False
                 break
+            except UnicodeDecodeError:
+                print("Se recibieron datos corruptos")
             except OSError:
                 # Ocurre si cerramos el socket intencionalmente o falla la red
                 self.conectado = False
                 break
-    
+
     def enviar_mensaje(self, mensaje):
         """ Envia un mensaje al servidor. Devuelve True si se envio, False si hubo un error o el mensaje es invalido """
         if not self.conectado or not self.client_socket:
             return False
-        
+
         # ----------------------------------------------
         # CODIGO MINIMO PARA PASAR EL TEST
         if not mensaje.strip():
             return False
         # ----------------------------------------------
-        
-        try: 
+
+        try:
             self.client_socket.sendall(mensaje.encode('utf-8'))
             return True
         except BrokenPipeError:
             print("[!] El servidor cerro la conexion")
             self.conectado = False
             return False
-    
+
     def desconectar(self):
         self.conectado = False
         if self.client_socket:
             self.client_socket.close()
-    
+
 
 def run_client():
     """ Funcion principal para ejecutar el cliente desde la terminal """
     cliente = ChatClient()
     if not cliente.conectar():
         sys.exit(1)
-    
+
     print(f"\nEscribe 'salir' para salir.")
     hilo_receptor = threading.Thread(target=cliente.recibir_mensajes, daemon=True)
     hilo_receptor.start()
-    
+
     try:
         while cliente.conectado:
-            print("> ", end="", flush=True) 
+            print("> ", end="", flush=True)
             mensaje = input("")
             if mensaje.lower() == 'salir':
                 break
@@ -99,7 +101,7 @@ def run_client():
             # REFACTOR: Si está vacio, solo pedimos input de nuevo
             if not mensaje.strip():
                 continue
-            
+
             enviado = cliente.enviar_mensaje(mensaje)
             if not enviado:
                 break # Solo rompemos si realmente falló el envio por red
@@ -108,7 +110,7 @@ def run_client():
     finally:
         cliente.desconectar()
         sys.exit(0)
-        
+
 if __name__ == "__main__":
     run_client()
-        
+
