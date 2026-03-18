@@ -30,12 +30,10 @@ def servidor_integracion():
 
 def test_multiples_conexiones_y_broadcast(servidor_integracion):
     # --- 1. Preparacion (Arrange) ---
-    # Creamos una lista de 10 clientes (suficiente para probar concurrencia)
     clientes = [ChatClient(host=TEST_HOST, port=TEST_PORT) for _ in range(10)]
 
     for c in clientes:
         assert c.conectar() is True
-        # Consumir el mensaje de Bienvenida inicial del buffer
         c.client_socket.recv(1024)
 
     cliente_remitente = clientes[0]
@@ -52,14 +50,11 @@ def test_multiples_conexiones_y_broadcast(servidor_integracion):
         assert mensaje_prueba in recv_data, "Un receptor no recibio el mensaje de broadcast"
 
     # --- 4. Limpieza (Cleanup) ---
-    # Desconectamos a todos los clientes reales
     for c in clientes:
         c.desconectar()
     
-    # Esperamos a que el servidor procese las desconexiones antes de apagarlo
     time.sleep(ESPERA_LIMPIEZA_CLIENTES) 
 
-# --- PRUEBA DE INTEGRACION: Tolerancia a Fallos y Caidas abruptas ---
 def test_desconexion_inesperada_y_estabilidad(servidor_integracion):
     # Arrange
     clienteA = ChatClient(host=TEST_HOST, port=TEST_PORT)
@@ -68,23 +63,109 @@ def test_desconexion_inesperada_y_estabilidad(servidor_integracion):
     clienteA.conectar()
     clienteB.conectar()
     
-    # Limpiamos los buffers de bienvenida para que no interfieran
     clienteA.client_socket.recv(1024)
     clienteB.client_socket.recv(1024)
 
-    # Act. - Simulamos una caida brusca (cerramos el socket sin avisar)
+    # Act
     clienteA.client_socket.close()
-    time.sleep(ESPERA_LIMPIEZA_CLIENTES) # Damos tiempo al servidor para que el select() detecte el error
+    time.sleep(ESPERA_LIMPIEZA_CLIENTES) 
 
-    # El cliente B sigue vivo y envia un mensaje despues del incidente
     clienteB.enviar_mensaje("Hay alguien ahi?")
     time.sleep(ESPERA_BROADCAST)
 
-    # Assert. El servidor no debe haber colapsado
+    # Assert
     assert servidor_integracion.running is True, "El servidor se bloqueo tras la desconexion"
-
-    # El servidor debe haber eliminado el cliente A de su lista (solo queda el B)
     assert len(servidor_integracion.client_sockets) == 1, "El servidor no limpio la conexion caida"
 
     # Limpieza
     clienteB.desconectar()
+
+def test_envio_concurrente_y_orden(servidor_integracion):
+    """
+    PRUEBA DE ESTRÉS Y ORDEN:
+    Verifica que múltiples clientes enviando mensajes al mismo tiempo no causen 
+    pérdida de datos y que los mensajes de cada cliente lleguen en el orden correcto (FIFO).
+    """
+    # --- 1. Preparación (Arrange) ---
+    num_clientes = 3
+    mensajes_por_cliente = 5
+    clientes = [ChatClient(host=TEST_HOST, port=TEST_PORT) for _ in range(num_clientes)]
+
+    for i, c in enumerate(clientes):
+        c.conectar()
+        c.client_socket.recv(1024) # Limpiar bienvenida
+
+    def enviar_secuencia(cliente, id_cliente):
+        for i in range(mensajes_por_cliente):
+            # Formato: "ID:<id> MSG:<n>" para facilitar el filtrado
+            cliente.enviar_mensaje(f"ID:{id_cliente} MSG:{i}")
+            time.sleep(0.01) # Pausa pequeña para no saturar el buffer local
+
+    # --- 2. Ejecución (Act) ---
+    # Lanzamos los hilos de envío concurrente de forma paralela
+    hilos = []
+    for idx, c in enumerate(clientes):
+        h = threading.Thread(target=enviar_secuencia, args=(c, idx))
+        hilos.append(h)
+        h.start()
+
+    # Esperamos a que TODOS los hilos de envío terminen antes de verificar nada
+    for h in hilos:
+        h.join()
+
+    # Tiempo de gracia para que el servidor termine de procesar todos los mensajes por red
+    time.sleep(1.0)
+
+    # --- 3. Verificación (Assert) ---
+    def obtener_mensajes_de_socket(socket_cliente):
+        """ Extrae de forma no bloqueante todo lo que haya en el buffer del socket """
+        socket_cliente.setblocking(False)
+        buffer_acumulado = ""
+        while True:
+            try:
+                data = socket_cliente.recv(4096)
+                if not data: break
+                buffer_acumulado += data.decode('utf-8')
+            except (BlockingIOError, OSError):
+                break
+        return buffer_acumulado
+
+    print("\n--- INICIO DE VERIFICACIÓN DE DATOS CONCURRENTES ---")
+    
+    for i, c in enumerate(clientes):
+        print(f"\n[ANALIZANDO CLIENTE {i}]")
+        contenido_recibido = obtener_mensajes_de_socket(c.client_socket)
+        
+        # 1. VERIFICACIÓN DE CANTIDAD: Cada cliente debe recibir mensajes de los OTROS 2 clientes
+        total_esperado = (num_clientes - 1) * mensajes_por_cliente
+        conteo_mensajes = contenido_recibido.count("MSG:")
+        print(f" > Recibió {conteo_mensajes}/{total_esperado} mensajes totales esperados.")
+        
+        assert conteo_mensajes == total_esperado, f"Error: Cliente {i} perdió o duplicó mensajes"
+
+        # 2. VERIFICACIÓN DE ORDEN FIFO: Comprobamos que los mensajes de cada autor lleguen en orden
+        for j in range(num_clientes):
+            if i == j: continue # Un cliente no se recibe a sí mismo
+            
+            print(f" > Comprobando orden de mensajes enviados por Cliente {j}...")
+            ultimo_encontrado_pos = -1 # Rastreamos la posición del último mensaje verificado
+            
+            for m_idx in range(mensajes_por_cliente):
+                token_busqueda = f"ID:{j} MSG:{m_idx}"
+                pos = contenido_recibido.find(token_busqueda)
+                
+                # 'pos != -1' significa que el mensaje FUE ENCONTRADO en el texto recibido
+                assert pos != -1, f"¡ERROR! Cliente {i} NO recibió el mensaje '{token_busqueda}'"
+                
+                # 'pos > ultimo_encontrado_pos' asegura que el mensaje 1 llegó DESPUÉS que el mensaje 0
+                assert pos > ultimo_encontrado_pos, f"¡ERROR! Mensaje {token_busqueda} llegó fuera de orden"
+                
+                ultimo_encontrado_pos = pos
+                print(f"   [OK] {token_busqueda} encontrado en posición {pos}")
+
+    print("\n--- TODO CORRECTO: INTEGRIDAD Y ORDEN VERIFICADOS ---")
+
+    # --- 4. Limpieza (Cleanup) ---
+    for c in clientes:
+        c.desconectar()
+    time.sleep(ESPERA_LIMPIEZA_CLIENTES)
