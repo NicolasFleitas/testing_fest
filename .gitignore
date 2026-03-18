@@ -7,9 +7,11 @@ __pycache__/
 *.py[cod] 
 *$py.class
 
-# Pytest
+# Pytest y Cobertura
 .pytest_cache/
 .coverage
+.coverage.*
+htmlcov/
 
 # Logs
 *.log
