@@ -38,8 +38,12 @@ class ChatServer:
         try:
             data = sock.recv(1024)
             if data:
-                mensaje = data.decode('utf-8')
-                self.broadcast(sock, f"Usuario {addr[1]}: {mensaje}".encode('utf-8'))
+                try:
+                    mensaje = data.decode('utf-8')
+                    self.broadcast(sock, f"Usuario {addr[1]}: {mensaje}".encode('utf-8'))
+                except UnicodeDecodeError:
+                    print(f"[!] Datos invalidos recibidos de {addr}, desconectando cliente")
+                    self.dar_baja_cliente(sock)
             else:
                 print(f"[-] Cliente {addr} se desconecto")
                 self.dar_baja_cliente(sock)
